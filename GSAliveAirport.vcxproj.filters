@@ -138,6 +138,9 @@
     <ClInclude Include="Source\General\GSRoadsNetwork.h">
       <Filter>Source\General</Filter>
     </ClInclude>
+    <ClInclude Include="Source\General\GSRunwayInfo.h">
+      <Filter>Source\General</Filter>
+    </ClInclude>
     <ClCompile Include="Source\General\GSSimConnect.cpp">
       <Filter>Source\General</Filter>
     </ClCompile>
@@ -214,6 +217,12 @@
       <Filter>Source\Requests</Filter>
     </ClInclude>
     <ClCompile Include="Source\Requests\GSReqTrackerAirportInfo.cpp">
+      <Filter>Source\Requests</Filter>
+    </ClCompile>
+    <ClInclude Include="Source\Requests\GSReqTrackerAirportRunways.h">
+      <Filter>Source\Requests</Filter>
+    </ClInclude>
+    <ClCompile Include="Source\Requests\GSReqTrackerAirportRunways.cpp">
       <Filter>Source\Requests</Filter>
     </ClCompile>
     <ClInclude Include="Source\Requests\GSReqTrackerScanAirports.h">

@@ -7,15 +7,19 @@
 #include "General/GSGeography.h"
 #include "GSSimConnect.h"
 #include "GSAirport.h"
+#include "GSRunwayInfo.h"
 #include "Requests/GSReqTrackerEventAirportAdded.h"
 #include "Requests/GSReqTrackerEventAirportRemoved.h"
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace NS_GSAliveAirport
 {
@@ -51,18 +55,26 @@ public:
     void SetInProgress(bool v) { m_scanInProgress = v; }
     void SetAirportScanInProgress(bool v) { m_scanAirportInProgress = v; }
 
-    using AirportScanCache = std::unordered_map<std::string, GSCoord>;
+    using AirportLocation = std::pair<const std::string, GSCoord>;
 
     void HandleRemoved();
     void ClearFailedAircraft(DWORD objectID) { m_tracked.extract(objectID); }
     bool HandleScanMessage(const SIMCONNECT_RECV_SIMOBJECT_DATA_BYTYPE& entry);
-    void HandleAircraftConstScan(const SIMCONNECT_RECV_SIMOBJECT_DATA& entry, const AirportScanCache::value_type& airportInfo);
+    void HandleAircraftConstScan(const SIMCONNECT_RECV_SIMOBJECT_DATA& entry, const AirportLocation& airportInfo);
     bool HandleScanAirportMessage(const SIMCONNECT_RECV_AIRPORT_LIST &entry);
     void HandleScanAirportRemovedMessage(const SIMCONNECT_RECV_AIRPORT_LIST &entry);
-    void HandleAirportInfoMessage(const SIMCONNECT_RECV& entry, DWORD aircraftID, const AirportScanCache::value_type& airportInfo);
+    void HandleAirportInfoMessage(const SIMCONNECT_RECV& entry, DWORD aircraftID, const AirportLocation& airportInfo);
+    void HandleAirportRunways(const std::string& icao, std::optional<float> longestMeters);
     GSInvokeRC SpawnTestAircraft(int type, SIMCONNECT_DATA_INITPOSITION& pos);
 
   private:
+
+    struct GSAirportScanInfo {
+        AirportLocation m_location;
+        GSRunwayInfo m_runways;
+    };
+
+    using AirportScanCache = std::unordered_map<std::string, GSAirportScanInfo>;
 
     const char* GetDebugName() const override { return "GSAircraftTrackerThread"; }
 
@@ -71,7 +83,7 @@ public:
 
     void RequestScan();
     void RequestAirportScan();
-    bool FetchActiveAirport(GSAircraft& aircraft, const AirportScanCache::value_type& airportInfo);
+    bool FetchActiveAirport(GSAircraft& aircraft, const AirportLocation& airportInfo);
     void ClearAirport(const std::string& icao);
     bool HandleExistingAircraft(std::shared_ptr<GSAircraft>& aircraft, std::shared_ptr<GSAircraft>& exisitng, const SIMCONNECT_RECV_SIMOBJECT_DATA_BYTYPE& entry);
     void PostNewAircraft(std::shared_ptr<GSAircraft>& aircraft);
@@ -80,8 +92,9 @@ public:
     void SpawnTestAircraftsJetway();
     void SubscribeAirportList();
     void UnsubscribeAirportList();
-    const AirportScanCache::value_type* FindClosesAirportToAircraft(const GSAircraft& aircraft) const;
-    const AirportScanCache::value_type* IsNewAircraftEligable(const GSAircraft& aircraft) const;
+    const AirportScanCache::value_type* FindClosesAirportToAircraft(const GSAircraft& aircraft);
+    const AirportLocation* ResolveAirportForAircraft(const GSAircraft& aircraft);
+    const AirportLocation* IsNewAircraftEligable(const GSAircraft& aircraft);
 
     std::unordered_map<DWORD, std::shared_ptr<GSAircraft>> m_tracked;
     std::unordered_set<DWORD> m_lastScanIDs;
@@ -96,6 +109,7 @@ public:
     std::jthread m_thread;
     GSAircraft m_userAircraft;
     AirportScanCache m_airportCache;
+    std::vector<AirportScanCache::value_type*> m_unresolvedAirports;
     std::unordered_map<std::string, std::pair<size_t, std::shared_ptr<GSAirport>>> m_activeAirports;
     DWORD m_airportAddedReqID = 0;
     DWORD m_airportRemovedReqID = 0;

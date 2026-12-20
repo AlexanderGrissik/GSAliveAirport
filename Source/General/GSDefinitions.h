@@ -90,7 +90,8 @@ enum GSDatumID : SIMCONNECT_DATA_DEFINITION_ID {
     GSDatumID_AnimWagonBLO,
     GSDatumID_AnimWagonBFLO,
     GSDatumID_AnimWagonBFLOT,
-    GSDatumID_PlanePosition
+    GSDatumID_PlanePosition,
+    GSDatumID_AirportRunways
 };
 
 enum GSEventID : SIMCONNECT_CLIENT_EVENT_ID {

@@ -6,6 +6,7 @@
 #include "Requests/GSReqTrackerScanAircrafts.h"
 #include "Requests/GSReqTrackerAircraftsInfo.h"
 #include "Requests/GSReqTrackerAirportInfo.h"
+#include "Requests/GSReqTrackerAirportRunways.h"
 #include "Requests/GSReqTrackerScanAirports.h"
 #include "Requests/GSReqTrackerSpawnAircraft.h"
 #include "SimObjects/GSAircraft.h"
@@ -71,6 +72,7 @@ void GSAircraftTrackerThread::RunLoopTracker(std::stop_token stopToken)
 
 void GSAircraftTrackerThread::OnConnect()
 {
+    GSReqTrackerAirportRunways::InitDatums(*this);
     GSAirport::InitDatums(*this);
     GSAircraft::InitDatums(*this);
     GSSimServObj::InitDatums(*this);
@@ -141,7 +143,7 @@ void GSAircraftTrackerThread::HandleRemoved()
         }
 
         m_singleObserver.PostCommandExt(new GSCmdAircraft(GS_CMD_SPAWNER_AIRCRAFT_REMOVED, node.mapped()));
-    }); 
+    });
 
     m_lastScanIDs.clear();
 }
@@ -202,7 +204,7 @@ void GSAircraftTrackerThread::HandleAircraftUser(std::shared_ptr<GSAircraft>& ai
         }
     } else if (m_userAircraft.IsOnGround() && (!m_userAircraft.GetAirport() ||
         GSGeography::DistanceDegPow(m_userAircraft.GetAirport()->GetLongLat(), m_userAircraft.GetLongLat()) > (MinAirportRefreshDistDegPow / 2.0))) {
-        const auto* airportInfo = FindClosesAirportToAircraft(m_userAircraft);
+        const auto* airportInfo = ResolveAirportForAircraft(m_userAircraft);
         if (airportInfo) {
             if (!m_userAircraft.GetAirport() || m_userAircraft.GetAirport()->GetICAO() != airportInfo->first) {
                 if (m_userAircraft.GetAirport()) {
@@ -240,12 +242,12 @@ void GSAircraftTrackerThread::PostNewAircraft(std::shared_ptr<GSAircraft>& aircr
     m_singleObserver.PostCommandExt(new GSCmdAircraft(GS_CMD_SPAWNER_AIRCRAFT_ADDED, aircraft));
 }
 
-const GSAircraftTrackerThread::AirportScanCache::value_type* GSAircraftTrackerThread::IsNewAircraftEligable(const GSAircraft &aircraft) const
+const GSAircraftTrackerThread::AirportLocation* GSAircraftTrackerThread::IsNewAircraftEligable(const GSAircraft &aircraft)
 {
     if (aircraft.GetTitleLower().find("jetwayhelper") != std::string::npos || !aircraft.IsOnGround())
         return nullptr;
 
-    return FindClosesAirportToAircraft(aircraft);
+    return ResolveAirportForAircraft(aircraft);
 }
 
 bool GSAircraftTrackerThread::HandleScanMessage(const SIMCONNECT_RECV_SIMOBJECT_DATA_BYTYPE &entry)
@@ -288,7 +290,7 @@ bool GSAircraftTrackerThread::HandleScanMessage(const SIMCONNECT_RECV_SIMOBJECT_
     return false;
 }
 
-void GSAircraftTrackerThread::HandleAircraftConstScan(const SIMCONNECT_RECV_SIMOBJECT_DATA& entry, const AirportScanCache::value_type& airportInfo)
+void GSAircraftTrackerThread::HandleAircraftConstScan(const SIMCONNECT_RECV_SIMOBJECT_DATA& entry, const AirportLocation& airportInfo)
 {
     auto itr = m_tracked.find(entry.dwObjectID);
     if (itr == m_tracked.end())
@@ -313,7 +315,7 @@ void GSAircraftTrackerThread::ClearAirport(const std::string& icao)
     }
 }
 
-bool GSAircraftTrackerThread::FetchActiveAirport(GSAircraft& aircraft, const AirportScanCache::value_type& airportInfo)
+bool GSAircraftTrackerThread::FetchActiveAirport(GSAircraft& aircraft, const AirportLocation& airportInfo)
 {
     auto itrAirport = m_activeAirports.find(airportInfo.first);
     if (itrAirport != m_activeAirports.end()) {
@@ -334,7 +336,7 @@ bool GSAircraftTrackerThread::FetchActiveAirport(GSAircraft& aircraft, const Air
     return false;
 }
 
-void GSAircraftTrackerThread::HandleAirportInfoMessage(const SIMCONNECT_RECV& entry, DWORD aircraftID, const AirportScanCache::value_type& airportInfo)
+void GSAircraftTrackerThread::HandleAirportInfoMessage(const SIMCONNECT_RECV& entry, DWORD aircraftID, const AirportLocation& airportInfo)
 {
     auto itrAirport = m_activeAirports.find(airportInfo.first);
     if (itrAirport == m_activeAirports.end())
@@ -374,7 +376,7 @@ bool GSAircraftTrackerThread::HandleScanAirportMessage(const SIMCONNECT_RECV_AIR
     for (DWORD i = 0; i < entry.dwArraySize; ++i) {
         const auto& airport = entry.rgData[i];
         if (m_airportCache.find(airport.Ident) == m_airportCache.end()) {
-            m_airportCache.emplace(airport.Ident, GSCoord{ airport.Longitude, airport.Latitude });
+            m_airportCache.emplace(airport.Ident, GSAirportScanInfo{ { airport.Ident, { airport.Longitude, airport.Latitude } }, {} });
         }
     }
 
@@ -394,19 +396,63 @@ void GSAircraftTrackerThread::HandleScanAirportRemovedMessage(const SIMCONNECT_R
     }
 }
 
-const GSAircraftTrackerThread::AirportScanCache::value_type* GSAircraftTrackerThread::FindClosesAirportToAircraft(const GSAircraft& aircraft) const
+void GSAircraftTrackerThread::HandleAirportRunways(const std::string& icao, std::optional<float> longestMeters)
 {
+    const auto airport = m_airportCache.find(icao);
+    if (airport != m_airportCache.end()) {
+        auto& runways = airport->second.m_runways;
+        runways.m_scanRequested = false;
+        if (longestMeters) {
+            runways.m_longestMeters = *longestMeters;
+            runways.m_resolveComplete = true;
+        }
+    }
+}
+
+const GSAircraftTrackerThread::AirportScanCache::value_type* GSAircraftTrackerThread::FindClosesAirportToAircraft(const GSAircraft& aircraft)
+{
+    m_unresolvedAirports.clear();
     const AirportScanCache::value_type* closest = nullptr;
-    double closestDistancePow = std::numeric_limits<double>::max();
-    for (const auto& entry : m_airportCache) {
-        const double distancePow = GSGeography::DistanceDegPow(aircraft.GetLongLat(), entry.second);
-        if (distancePow < DiscoveryRadiusDegPow && distancePow < closestDistancePow) {
+    const AirportScanCache::value_type* closestQualifying = nullptr;
+    double closestDistancePow = DiscoveryRadiusDegPow;
+    double closestQualifyingDistancePow = DiscoveryRadiusDegPow;
+
+    for (auto& entry : m_airportCache) {
+        const double distancePow = GSGeography::DistanceDegPow(aircraft.GetLongLat(), entry.second.m_location.second);
+        if (distancePow >= DiscoveryRadiusDegPow)
+            continue;
+
+        if (distancePow < closestDistancePow) {
             closestDistancePow = distancePow;
             closest = &entry;
         }
+
+        const auto& runways = entry.second.m_runways;
+        if (!runways.m_resolveComplete) {
+            m_unresolvedAirports.push_back(&entry);
+        } else if (runways.Qualifies() && distancePow < closestQualifyingDistancePow) {
+            closestQualifyingDistancePow = distancePow;
+            closestQualifying = &entry;
+        }
     }
 
-    return closest;
+    if (!m_unresolvedAirports.empty())
+        return nullptr;
+
+    return closestQualifying ? closestQualifying : closest;
+}
+
+const GSAircraftTrackerThread::AirportLocation* GSAircraftTrackerThread::ResolveAirportForAircraft(const GSAircraft& aircraft)
+{
+    const auto* selection = FindClosesAirportToAircraft(aircraft);
+    for (auto* airport : m_unresolvedAirports) {
+        auto& runways = airport->second.m_runways;
+        if (!runways.m_scanRequested) {
+            PostReqCommand(new GSReqTrackerAirportRunways(*this, airport->first));
+            runways.m_scanRequested = true;
+        }
+    }
+    return selection ? &selection->second.m_location : nullptr;
 }
 
 GSInvokeRC GSAircraftTrackerThread::SpawnTestAircraft(int type, SIMCONNECT_DATA_INITPOSITION& pos)

@@ -52,6 +52,7 @@
     <ClInclude Include="Source\General\GSRandom.h" />
     <ClInclude Include="Source\General\GSStringUtils.h" />
     <ClInclude Include="Source\General\GSRoadsNetwork.h" />
+    <ClInclude Include="Source\General\GSRunwayInfo.h" />
     <ClInclude Include="Source\General\GSSimConnect.h" />
     <ClInclude Include="Source\General\GSSpawnerThread.h" />
     <ClInclude Include="Source\General\GSUtilityGroundThread.h" />
@@ -71,6 +72,7 @@
     <ClInclude Include="Source\Requests\GSReqTrackerScanAircrafts.h" />
     <ClInclude Include="Source\Requests\GSReqTrackerAircraftsInfo.h" />
     <ClInclude Include="Source\Requests\GSReqTrackerAirportInfo.h" />
+    <ClInclude Include="Source\Requests\GSReqTrackerAirportRunways.h" />
     <ClInclude Include="Source\Requests\GSReqTrackerScanAirports.h" />
     <ClInclude Include="Source\Requests\GSReqTrackerSpawnAircraft.h" />
     <ClInclude Include="Source\Requests\GSReqTrackerEventAirportAdded.h" />
@@ -138,6 +140,7 @@
     <ClCompile Include="Source\Requests\GSReqTrackerScanAircrafts.cpp" />
     <ClCompile Include="Source\Requests\GSReqTrackerAircraftsInfo.cpp" />
     <ClCompile Include="Source\Requests\GSReqTrackerAirportInfo.cpp" />
+    <ClCompile Include="Source\Requests\GSReqTrackerAirportRunways.cpp" />
     <ClCompile Include="Source\Requests\GSReqTrackerScanAirports.cpp" />
     <ClCompile Include="Source\Requests\GSReqTrackerSpawnAircraft.cpp" />
     <ClCompile Include="Source\Requests\GSReqTrackerEventAirportAdded.cpp" />
